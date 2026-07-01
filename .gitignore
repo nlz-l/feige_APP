@@ -33,3 +33,6 @@ npm-debug.log*
 
 # Electron builder
 release/
+.github_token
+.gitignore
+CLAUDE.md
