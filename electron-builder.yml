@@ -1,0 +1,34 @@
+appId: com.feige.accounting
+productName: 飞鸽记账
+directories:
+  buildResources: resources
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.*'
+  - '!{.eslintignore,.eslintrc.cjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+win:
+  executableName: feige-accounting
+  target:
+    - nsis
+  artifactName: ${productName}-${version}-setup.${ext}
+nsis:
+  artifactName: ${productName}-${version}-setup.${ext}
+  shortcutName: 飞鸽记账
+  uninstallDisplayName: 飞鸽记账
+  createDesktopShortcut: always
+mac:
+  target:
+    - dmg
+  artifactName: ${productName}-${version}.${ext}
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    - NSCameraUsageDescription: Application requests access to the device's camera.
+    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+linux:
+  target:
+    - AppImage
+  artifactName: ${productName}-${version}.${ext}
