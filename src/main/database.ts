@@ -124,6 +124,18 @@ export async function initDatabase(): Promise<void> {
   db.run('CREATE INDEX IF NOT EXISTS idx_bills_category ON bills(category_id)')
   db.run('CREATE INDEX IF NOT EXISTS idx_categories_parent ON categories(parent_id)')
 
+  // 创建预算表
+  db.run(`
+    CREATE TABLE IF NOT EXISTS budgets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      year INTEGER NOT NULL,
+      month INTEGER NOT NULL,
+      amount REAL NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now', 'localtime')),
+      UNIQUE(year, month)
+    )
+  `)
+
   // 初始化默认分类（仅在首次运行时）
   const result = db.exec('SELECT COUNT(*) as cnt FROM categories')
   const count = result[0]?.values[0]?.[0] ?? 0

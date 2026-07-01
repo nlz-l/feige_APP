@@ -9,7 +9,7 @@ const api = {
     ipcRenderer.invoke('bill:update', bill),
   deleteBill: (id: number) =>
     ipcRenderer.invoke('bill:delete', id),
-  getBills: (filters?: { startDate?: string; endDate?: string; categoryId?: number }) =>
+  getBills: (filters?: { startDate?: string; endDate?: string; categoryId?: number; keyword?: string }) =>
     ipcRenderer.invoke('bill:getAll', filters),
   getMonthlyStats: (year: number, month: number) =>
     ipcRenderer.invoke('bill:getMonthlyStats', year, month),
@@ -25,6 +25,16 @@ const api = {
     ipcRenderer.invoke('category:update', cat),
   deleteCategory: (id: number) =>
     ipcRenderer.invoke('category:delete', id),
+
+  // 预算
+  getBudget: (year: number, month: number) =>
+    ipcRenderer.invoke('budget:get', year, month),
+  setBudget: (params: { year: number; month: number; amount: number }) =>
+    ipcRenderer.invoke('budget:set', params),
+
+  // 趋势
+  getYearlyTrend: () =>
+    ipcRenderer.invoke('bill:getYearlyTrend'),
 
   // 导出
   exportToExcel: (bills: any[]) =>

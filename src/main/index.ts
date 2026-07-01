@@ -62,7 +62,7 @@ function setupIPC(): void {
     return true
   })
 
-  ipcMain.handle('bill:getAll', (_event, filters?: { startDate?: string; endDate?: string; categoryId?: number }) => {
+  ipcMain.handle('bill:getAll', (_event, filters?: { startDate?: string; endDate?: string; categoryId?: number; keyword?: string }) => {
     let sql = `
       SELECT b.*, c1.name as category_name, c1.icon as category_icon,
              c2.name as sub_category_name
@@ -84,6 +84,11 @@ function setupIPC(): void {
     if (filters?.categoryId) {
       sql += ' AND (b.category_id = ? OR c2.parent_id = ?)'
       params.push(filters.categoryId, filters.categoryId)
+    }
+    if (filters?.keyword) {
+      sql += ' AND (b.note LIKE ? OR c1.name LIKE ? OR c2.name LIKE ?)'
+      const kw = `%${filters.keyword}%`
+      params.push(kw, kw, kw)
     }
 
     sql += ' ORDER BY b.date DESC, b.id DESC'
@@ -159,6 +164,39 @@ function setupIPC(): void {
     }
     execRun('DELETE FROM categories WHERE id = ?', [id])
     return true
+  })
+
+  // ---- 趋势相关 ----
+  ipcMain.handle('bill:getYearlyTrend', () => {
+    return execQuery(`
+      SELECT
+        strftime('%Y-%m', date) as month_label,
+        COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) as expense_total,
+        COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) as income_total
+      FROM bills
+      WHERE date >= date('now', '-11 months', 'start of month')
+      GROUP BY strftime('%Y-%m', date)
+      ORDER BY month_label
+    `)
+  })
+
+  // ---- 预算相关 ----
+  ipcMain.handle('budget:get', (_event, year: number, month: number) => {
+    const rows = execQuery(
+      'SELECT * FROM budgets WHERE year = ? AND month = ?',
+      [year, month]
+    )
+    return rows[0] || null
+  })
+
+  ipcMain.handle('budget:set', (_event, params: { year: number; month: number; amount: number }) => {
+    execRun(
+      `INSERT INTO budgets (year, month, amount)
+       VALUES (?, ?, ?)
+       ON CONFLICT(year, month) DO UPDATE SET amount = ?`,
+      [params.year, params.month, params.amount, params.amount]
+    )
+    return execQuery('SELECT * FROM budgets WHERE year = ? AND month = ?', [params.year, params.month])[0]
   })
 
   // ---- 导出相关 ----

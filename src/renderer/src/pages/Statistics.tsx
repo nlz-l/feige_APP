@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Card, DatePicker, Spin, Empty, Statistic, Row, Col } from 'antd'
 import ReactEChartsCore from 'echarts-for-react/lib/core'
 import * as echarts from 'echarts/core'
-import { PieChart, BarChart } from 'echarts/charts'
+import { PieChart, BarChart, LineChart } from 'echarts/charts'
 import {
   TitleComponent,
   TooltipComponent,
@@ -15,6 +15,7 @@ import dayjs, { Dayjs } from 'dayjs'
 echarts.use([
   PieChart,
   BarChart,
+  LineChart,
   TitleComponent,
   TooltipComponent,
   LegendComponent,
@@ -26,6 +27,7 @@ export default function Statistics() {
   const [stats, setStats] = useState<MonthlyStat[]>([])
   const [loading, setLoading] = useState(true)
   const [month, setMonth] = useState<Dayjs>(dayjs())
+  const [trendData, setTrendData] = useState<YearlyTrendItem[]>([])
 
   useEffect(() => {
     setLoading(true)
@@ -36,6 +38,21 @@ export default function Statistics() {
         setLoading(false)
       })
   }, [month])
+
+  // 加载近12个月趋势数据
+  useEffect(() => {
+    window.api.getYearlyTrend().then((data) => {
+      // 补齐12个月，无数据的月份填0
+      const months: YearlyTrendItem[] = []
+      for (let i = 11; i >= 0; i--) {
+        const m = dayjs().subtract(i, 'month')
+        const label = m.format('YYYY-MM')
+        const found = data.find((d) => d.month_label === label)
+        months.push(found || { month_label: label, expense_total: 0, income_total: 0 })
+      }
+      setTrendData(months)
+    })
+  }, [])
 
   const totalExpense = stats.reduce((sum, s) => sum + s.expense_total, 0)
   const totalIncome = stats.reduce((sum, s) => sum + s.income_total, 0)
@@ -112,7 +129,7 @@ export default function Statistics() {
     yAxis: {
       type: 'category' as const,
       data: stats
-        .filter((s) => s.total > 0)
+        .filter((s) => s.expense_total > 0)
         .map((s) => `${s.icon} ${s.category_name}`)
         .reverse(),
       axisLabel: {
@@ -134,6 +151,58 @@ export default function Statistics() {
           ]),
         },
         barMaxWidth: 30,
+      },
+    ],
+  }
+
+  const lineOption = {
+    title: {
+      text: '收支趋势（近12个月）',
+      left: 'center',
+      textStyle: { fontSize: 14 },
+    },
+    tooltip: {
+      trigger: 'axis' as const,
+    },
+    legend: {
+      data: ['支出', '收入'],
+      bottom: 0,
+    },
+    grid: {
+      left: '3%',
+      right: '4%',
+      bottom: '10%',
+      containLabel: true,
+    },
+    xAxis: {
+      type: 'category' as const,
+      data: trendData.map((d) => d.month_label),
+      boundaryGap: false,
+    },
+    yAxis: {
+      type: 'value' as const,
+      axisLabel: { formatter: '¥{value}' },
+    },
+    series: [
+      {
+        name: '支出',
+        type: 'line',
+        data: trendData.map((d) => d.expense_total),
+        smooth: true,
+        lineStyle: { color: '#ff4d4f', width: 2 },
+        itemStyle: { color: '#ff4d4f' },
+        symbol: 'circle',
+        symbolSize: 6,
+      },
+      {
+        name: '收入',
+        type: 'line',
+        data: trendData.map((d) => d.income_total),
+        smooth: true,
+        lineStyle: { color: '#52c41a', width: 2 },
+        itemStyle: { color: '#52c41a' },
+        symbol: 'circle',
+        symbolSize: 6,
       },
     ],
   }
@@ -226,6 +295,21 @@ export default function Statistics() {
               </Card>
             </Col>
           </Row>
+
+          {trendData.length > 0 && (
+            <Row gutter={16} style={{ marginTop: 16 }}>
+              <Col span={24}>
+                <Card>
+                  <ReactEChartsCore
+                    echarts={echarts}
+                    option={lineOption}
+                    style={{ height: 350 }}
+                    notMerge
+                  />
+                </Card>
+              </Col>
+            </Row>
+          )}
         </>
       )}
     </div>

@@ -5,6 +5,8 @@ import {
   Button,
   Modal,
   Input,
+  InputNumber,
+  DatePicker,
   Popconfirm,
   Space,
   message,
@@ -34,6 +36,10 @@ export default function Settings({ onDataChange }: Props) {
   const [inputIcon, setInputIcon] = useState('📌')
   const [editId, setEditId] = useState<number | null>(null)
   const [parentId, setParentId] = useState<number | null>(null)
+  // 预算
+  const [budgetMonth, setBudgetMonth] = useState(dayjs())
+  const [budgetAmount, setBudgetAmount] = useState<number | null>(null)
+  const [budgetLoading, setBudgetLoading] = useState(false)
 
   const loadCategories = async () => {
     const cats = await window.api.getCategories()
@@ -55,6 +61,35 @@ export default function Settings({ onDataChange }: Props) {
   useEffect(() => {
     loadCategories()
   }, [])
+
+  // 加载已有预算
+  useEffect(() => {
+    const year = budgetMonth.year()
+    const month = budgetMonth.month() + 1
+    window.api.getBudget(year, month).then((b) => {
+      setBudgetAmount(b ? b.amount : null)
+    })
+  }, [budgetMonth])
+
+  const handleSaveBudget = async () => {
+    if (budgetAmount == null || budgetAmount <= 0) {
+      message.warning('请输入有效的预算金额')
+      return
+    }
+    setBudgetLoading(true)
+    try {
+      await window.api.setBudget({
+        year: budgetMonth.year(),
+        month: budgetMonth.month() + 1,
+        amount: budgetAmount,
+      })
+      message.success('预算保存成功！')
+    } catch (e: any) {
+      message.error(e.message || '保存失败')
+    } finally {
+      setBudgetLoading(false)
+    }
+  }
 
   const handleAddParent = () => {
     setModalTitle('添加一级分类')
@@ -225,6 +260,36 @@ export default function Settings({ onDataChange }: Props) {
 
   return (
     <div style={{ maxWidth: 600, margin: '0 auto' }}>
+      <Card title="月度预算" style={{ marginBottom: 16 }}>
+        <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+          设定每月支出上限，在首页查看消费进度，控制开销。
+        </Text>
+        <Space>
+          <DatePicker
+            picker="month"
+            value={budgetMonth}
+            onChange={(d) => setBudgetMonth(d || dayjs())}
+            allowClear={false}
+          />
+          <InputNumber
+            value={budgetAmount}
+            onChange={(val) => setBudgetAmount(val)}
+            placeholder="预算金额"
+            precision={2}
+            prefix="¥"
+            min={0}
+            style={{ width: 200 }}
+          />
+          <Button
+            type="primary"
+            onClick={handleSaveBudget}
+            loading={budgetLoading}
+          >
+            保存预算
+          </Button>
+        </Space>
+      </Card>
+
       <Card
         title="分类管理"
         extra={
