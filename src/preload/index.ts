@@ -1,6 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-// 自定义 API 暴露给渲染进程
+/**
+ * 通过 contextBridge 安全地向渲染进程（React 页面）暴露 API
+ *
+ * 为什么需要 preload 脚本？
+ * Electron 出于安全考虑，禁止渲染进程直接访问 Node.js 或 Electron API。
+ * 所有与数据库、文件系统的通信必须通过 IPC（进程间通信）桥接。
+ * contextBridge 只暴露我们定义的 api 对象，页面无法访问其他 Node.js 功能。
+ *
+ * 如果 contextIsolated 未启用（降级场景），直接挂到 window.api 上。
+ */
 const api = {
   // 账单操作
   addBill: (bill: { amount: number; type?: 'expense' | 'income'; categoryId: number; date: string; note?: string }) =>

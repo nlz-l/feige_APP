@@ -36,3 +36,6 @@ release/
 .github_token
 .gitignore
 CLAUDE.md
+
+# Agent results (generated at runtime)
+.claude/results/

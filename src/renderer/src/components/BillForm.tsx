@@ -21,13 +21,32 @@ interface Props {
   showClose?: boolean
 }
 
+/**
+ * 记账表单组件（可复用）
+ *
+ * 支持两种使用模式：
+ * 1. 模态框模式（showClose=true，默认）— 用于首页编辑账单时弹出
+ * 2. 内联模式（showClose=false）— 用于记一笔页面直接渲染在卡片内
+ *
+ * 表单字段：类型切换（支出/收入）、金额、一级分类、二级分类、日期、备注
+ * 编辑模式：传入 editBill 自动回填表单数据
+ */
 export default function BillForm({ open, onClose, onSuccess, categories, editBill, showClose = true }: Props) {
   const [form] = Form.useForm()
+  // 当前选中一级分类的 ID，用于联动二级分类下拉框
   const [selectedParentId, setSelectedParentId] = useState<number | undefined>(undefined)
+  // 当前一级分类下的二级分类列表
   const [subCategories, setSubCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(false)
   const [billType, setBillType] = useState<'expense' | 'income'>('expense')
 
+  /**
+   * 编辑模式 vs 新建模式的表单初始化
+   *
+   * 编辑模式：根据 editBill 的 category_id 反查其所属的一级分类
+   * 和二级分类列表，然后回填所有表单字段。
+   * 新建模式：清空所有字段，重置为默认值。
+   */
   useEffect(() => {
     if (editBill) {
       // 找到编辑账单的分类所属父级
@@ -53,13 +72,29 @@ export default function BillForm({ open, onClose, onSuccess, categories, editBil
     }
   }, [editBill, categories, form])
 
+  /**
+   * 一级分类切换时的联动逻辑
+   *
+   * 用户选择新的一级分类后：
+   * 1. 清空已选的二级分类（因为不同一级分类下的二级分类不同）
+   * 2. 更新二级分类下拉框的选项
+   */
   const handleParentChange = (value: number) => {
     setSelectedParentId(value)
+    // 清空已选的二级分类
     form.setFieldValue('categoryId', undefined)
     const parent = categories.find((c) => c.id === value)
     setSubCategories(parent?.children || [])
   }
 
+  /**
+   * 表单提交
+   *
+   * 根据 editBill 判断是新增还是编辑：
+   * - 有 editBill → updateBill
+   * - 无 editBill → addBill
+   * 日期格式化为 'YYYY-MM-DD' 字符串（与后端 SQLite 的 TEXT 类型兼容）
+   */
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields()
@@ -102,6 +137,8 @@ export default function BillForm({ open, onClose, onSuccess, categories, editBil
     label: `${c.icon} ${c.name}`,
   }))
 
+  // 根据收支类型切换主题色：支出=红色，收入=绿色
+  // 按钮背景、输入框边框、确认按钮都使用此颜色
   const isExpense = billType === 'expense'
   const accentColor = isExpense ? '#ff4d4f' : '#52c41a'
 

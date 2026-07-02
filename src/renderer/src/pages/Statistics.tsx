@@ -12,6 +12,7 @@ import {
 import { CanvasRenderer } from 'echarts/renderers'
 import dayjs, { Dayjs } from 'dayjs'
 
+// 按需注册 ECharts 组件，只加载实际使用的图表类型，减小打包体积
 echarts.use([
   PieChart,
   BarChart,
@@ -23,12 +24,27 @@ echarts.use([
   CanvasRenderer,
 ])
 
+/**
+ * 统计分析页面
+ *
+ * 功能：
+ * 1. 顶部四个统计卡片（总支出、总收入、结余、最大支出类别）
+ * 2. 分类占比饼图（环形图，显示各分类支出比例）
+ * 3. 分类排行柱状图（横向柱状图，按支出金额从高到低排列）
+ * 4. 近 12 个月收支趋势折线图（红=支出，绿=收入）
+ * 5. 月份选择器切换查看不同月份
+ */
 export default function Statistics() {
   const [stats, setStats] = useState<MonthlyStat[]>([])
   const [loading, setLoading] = useState(true)
   const [month, setMonth] = useState<Dayjs>(dayjs())
   const [trendData, setTrendData] = useState<YearlyTrendItem[]>([])
 
+  /**
+   * 加载选中月份的统计数据
+   *
+   * month.month() + 1：dayjs 月份从 0 开始（0=1月），传给后端 API 需要 +1
+   */
   useEffect(() => {
     setLoading(true)
     window.api
@@ -39,10 +55,16 @@ export default function Statistics() {
       })
   }, [month])
 
-  // 加载近12个月趋势数据
+  /**
+   * 加载近 12 个月趋势数据（仅页面首次加载时请求一次）
+   *
+   * 数据库中可能只有部分月份有数据（比如用户才用了 3 个月），
+   * 所以需要前端补齐 12 个月：从 11 个月前循环到本月，
+   * 有数据的月份用数据库返回值，没数据的月份填 0。
+   * 这样折线图的 X 轴始终是完整 12 个月。
+   */
   useEffect(() => {
     window.api.getYearlyTrend().then((data) => {
-      // 补齐12个月，无数据的月份填0
       const months: YearlyTrendItem[] = []
       for (let i = 11; i >= 0; i--) {
         const m = dayjs().subtract(i, 'month')
@@ -57,6 +79,12 @@ export default function Statistics() {
   const totalExpense = stats.reduce((sum, s) => sum + s.expense_total, 0)
   const totalIncome = stats.reduce((sum, s) => sum + s.income_total, 0)
 
+  /**
+   * 分类占比饼图（环形/甜甜圈图）
+   *
+   * 只显示有支出数据的分类（expense_total > 0）
+   * 环形内半径 45%，外半径 70%，标签默认隐藏、鼠标悬停时显示
+   */
   const pieOption = {
     title: {
       text: '分类占比',
@@ -104,6 +132,12 @@ export default function Statistics() {
     ],
   }
 
+  /**
+   * 分类排行柱状图（横向柱状图）
+   *
+   * 按支出金额从高到低排列（数据 .reverse() 后 ECharts 自底向上渲染）
+   * 蓝色渐变配色，圆角右侧边
+   */
   const barOption = {
     title: {
       text: '分类排行',
@@ -155,6 +189,12 @@ export default function Statistics() {
     ],
   }
 
+  /**
+   * 近 12 个月收支趋势折线图
+   *
+   * 红色线 = 支出，绿色线 = 收入，smooth 平滑曲线
+   * boundaryGap: false 让折线从头到尾填满 X 轴
+   */
   const lineOption = {
     title: {
       text: '收支趋势（近12个月）',

@@ -6,6 +6,15 @@ import BillForm from '../components/BillForm'
 
 const { Text } = Typography
 
+/**
+ * 账单列表首页
+ *
+ * 功能：
+ * 1. 按日期分组展示所有账单（支出 + 收入），每日显示小计
+ * 2. 顶部预算进度条（需在设置页设定月度预算）
+ * 3. 筛选栏：月份选择 + 分类筛选 + 关键词搜索
+ * 4. 每条账单支持编辑（弹出 BillForm 弹窗）和删除
+ */
 export default function Home() {
   const [bills, setBills] = useState<BillRecord[]>([])
   const [loading, setLoading] = useState(true)
@@ -18,6 +27,13 @@ export default function Home() {
   const [budget, setBudget] = useState<Budget | null>(null)
   const [monthlyExpenseTotal, setMonthlyExpenseTotal] = useState(0)
 
+  /**
+   * 加载账单数据和分类数据
+   *
+   * 同时发起两个 API 调用（Promise.all 并行请求，减少等待时间）：
+   * - getBills：按月份 + 分类 + 关键词筛选账单
+   * - getCategories：获取分类树用于筛选下拉框和编辑弹窗
+   */
   const loadData = async () => {
     setLoading(true)
     const startDate = filterMonth.startOf('month').format('YYYY-MM-DD')
@@ -36,9 +52,15 @@ export default function Home() {
     loadData()
   }, [filterMonth, filterCategory, filterKeyword])
 
-  // 加载预算和月度支出汇总
+  /**
+   * 加载当月预算和支出汇总
+   *
+   * filterMonth.month() + 1：dayjs 月份从 0 开始（0=1月，11=12月），
+   * 所以需要 +1 才能得到实际月份传递给后端 API。
+   */
   useEffect(() => {
     const year = filterMonth.year()
+    // dayjs 月份是 0-indexed（0=1月），传给后端需要 +1
     const month = filterMonth.month() + 1
     window.api.getBudget(year, month).then(setBudget)
     window.api.getMonthlyStats(year, month).then((stats) => {
@@ -47,23 +69,32 @@ export default function Home() {
     })
   }, [filterMonth])
 
+  /** 删除账单后重新加载列表 */
   const handleDelete = async (id: number) => {
     await window.api.deleteBill(id)
     loadData()
   }
 
+  /** 打开编辑弹窗，将选中的账单数据传入 BillForm */
   const handleEdit = (bill: BillRecord) => {
     setEditBill(bill)
     setEditOpen(true)
   }
 
+  /** 编辑保存成功后关闭弹窗并刷新列表 */
   const handleEditSuccess = () => {
     setEditOpen(false)
     setEditBill(null)
     loadData()
   }
 
-  // 按日期分组
+  /**
+   * 将账单按日期分组
+   *
+   * 逻辑：遍历账单数组，如果当前账单日期和上一条相同则追加到同一组，
+   * 否则创建新的日期分组。同时累计每组的支出和收入总额，
+   * 用于在日期头部显示当日小计。
+   */
   const groupedBills: { date: string; items: BillRecord[]; expenseTotal: number; incomeTotal: number }[] = []
   bills.forEach((bill) => {
     const last = groupedBills[groupedBills.length - 1]
@@ -105,6 +136,13 @@ export default function Home() {
               预算 <span style={{ fontWeight: 600 }}>¥{budget.amount.toFixed(2)}</span>
             </span>
           </div>
+          {/*
+            预算进度条颜色逻辑：
+            - 绿色（#52c41a）：消费低于预算的 80%，一切正常
+            - 橙色（#faad14）：消费在预算的 80%-99% 之间，接近上限需要留意
+            - 红色（#ff4d4f）：消费 ≥ 预算，已超支
+            percent 参数用 Math.min 限制最大 100%，避免进度条溢出
+          */}
           <Progress
             percent={Math.min(Math.round((monthlyExpenseTotal / budget.amount) * 100), 100)}
             strokeColor={

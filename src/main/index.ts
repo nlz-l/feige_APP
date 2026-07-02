@@ -4,6 +4,16 @@ import { initDatabase, execQuery, execRun } from './database'
 
 let mainWindow: BrowserWindow | null = null
 
+/**
+ * 创建 Electron 主窗口
+ *
+ * 配置说明：
+ * - 窗口大小 1100×750，最小 900×600
+ * - show: false 先隐藏，等 ready-to-show 事件触发后再显示，避免白屏闪烁
+ * - sandbox: false 允许 preload 脚本使用 Node.js 能力（如 require sql.js）
+ * - 开发模式加载 Vite 开发服务器 URL，生产模式加载打包后的 HTML 文件
+ * - 外部链接（如浏览器打开）通过 shell.openExternal 处理，不在 Electron 窗口内打开
+ */
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1100,
@@ -36,7 +46,15 @@ function createWindow(): void {
   }
 }
 
-// IPC 处理：数据库操作
+/**
+ * 注册所有 IPC（进程间通信）处理器
+ *
+ * Electron 的渲染进程（React 页面）不能直接访问数据库，
+ * 必须通过 IPC 向主进程发送请求，主进程操作数据库后返回结果。
+ * 这种隔离保证了安全性——即使页面被人注入恶意代码也无法直接操作数据。
+ *
+ * 按功能分为五组：账单、分类、趋势、预算、导出
+ */
 function setupIPC(): void {
   // ---- 账单相关 ----
   ipcMain.handle('bill:add', (_event, bill) => {
@@ -167,6 +185,8 @@ function setupIPC(): void {
   })
 
   // ---- 趋势相关 ----
+  // 获取近 12 个月（包含当月）的月度收支汇总，用于折线图
+  // date('now', '-11 months', 'start of month') 从 11 个月前月初开始
   ipcMain.handle('bill:getYearlyTrend', () => {
     return execQuery(`
       SELECT
@@ -189,6 +209,9 @@ function setupIPC(): void {
     return rows[0] || null
   })
 
+  // 保存预算（INSERT OR UPDATE 模式）
+  // ON CONFLICT ... DO UPDATE：如果该年月已有预算记录则更新金额，否则插入新记录
+  // 这样用户每次修改预算都是"覆盖式保存"，不会产生重复数据
   ipcMain.handle('budget:set', (_event, params: { year: number; month: number; amount: number }) => {
     execRun(
       `INSERT INTO budgets (year, month, amount)
@@ -200,7 +223,11 @@ function setupIPC(): void {
   })
 
   // ---- 导出相关 ----
+  // 将账单数据导出为 .xlsx 文件
+  // 流程：账单数据 → xlsx 工作表 → 工作簿 → 转为 base64 字符串返回给前端
+  // 前端收到后将其转为 Blob 并触发浏览器下载
   ipcMain.handle('export:toExcel', (_event, bills: any[]) => {
+    // xlsx 库也需要用 require 动态加载（和 sql.js 同样的原因）
     const XLSX = require('xlsx')
     const data = bills.map((b: any) => ({
       '日期': b.date,

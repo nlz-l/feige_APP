@@ -3,12 +3,15 @@ import { app } from 'electron'
 import path from 'path'
 import fs from 'fs'
 
+// sql.js 数据库实例（内存中操作，需手动 saveToFile 持久化到磁盘）
 let db: SqlJsDatabase
+// sql.js 初始化后的静态对象，用于创建新的数据库实例
 let SQL: SqlJsStatic
 
+// 数据库文件名
 const DB_FILENAME = 'feige-accounting.db'
 
-// 默认分类数据
+// 默认分类数据（10个一级分类 + 46个二级分类，仅首次运行时写入数据库）
 const DEFAULT_CATEGORIES = [
   {
     name: '餐饮饮食',
@@ -62,19 +65,43 @@ const DEFAULT_CATEGORIES = [
   },
 ]
 
+/**
+ * 获取数据库文件的完整路径
+ *
+ * 根据操作系统不同，数据库文件存储在：
+ * - Windows: C:\Users\用户名\AppData\Roaming\飞鸽记账\
+ * - macOS:   ~/Library/Application Support/飞鸽记账/
+ */
 function getDbPath(): string {
   return path.join(app.getPath('userData'), DB_FILENAME)
 }
 
-// 将数据库保存到文件
+/**
+ * 将内存数据库写入磁盘文件
+ *
+ * sql.js 默认在内存中操作数据库，每次增删改后需要手动调用此函数
+ * 将整个数据库导出为二进制并写入文件，确保数据不丢失
+ */
 function saveToFile(): void {
   const data = db.export()
   const buffer = Buffer.from(data)
   fs.writeFileSync(getDbPath(), buffer)
 }
 
+/**
+ * 初始化数据库：建表、建索引、写入默认分类
+ *
+ * 这是应用启动时的核心初始化函数，执行顺序：
+ * 1. 如果磁盘上已有数据库文件，读取它；否则创建空数据库
+ * 2. 创建 categories（分类）、bills（账单）、budgets（预算）三张表
+ * 3. 创建查询索引加速查询
+ * 4. 首次运行时，写入 10 个默认一级分类和 46 个二级分类
+ *
+ * 使用 sql.js（纯 JavaScript 实现的 SQLite），无需安装 C++ 编译工具
+ */
 export async function initDatabase(): Promise<void> {
-  // 使用 require 动态加载 sql.js，避免模块解析冲突
+  // sql.js 需要动态 require 而非 ESM import
+  // 原因：sql.js 内部使用 WebAssembly，打包后的路径解析需要用 CommonJS 的 require
   const initSqlJs = require('sql.js')
   SQL = await initSqlJs()
   const dbPath = getDbPath()
@@ -119,12 +146,13 @@ export async function initDatabase(): Promise<void> {
     // 列已存在，忽略
   }
 
-  // 创建索引
+  // 创建索引以加速常用查询
   db.run('CREATE INDEX IF NOT EXISTS idx_bills_date ON bills(date)')
   db.run('CREATE INDEX IF NOT EXISTS idx_bills_category ON bills(category_id)')
   db.run('CREATE INDEX IF NOT EXISTS idx_categories_parent ON categories(parent_id)')
 
-  // 创建预算表
+  // 创建预算表（每行存储某年某月的预算金额）
+  // UNIQUE(year, month) 确保每个月份只有一条预算记录
   db.run(`
     CREATE TABLE IF NOT EXISTS budgets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -160,6 +188,11 @@ export async function initDatabase(): Promise<void> {
   }
 }
 
+/**
+ * 获取数据库实例（仅供特殊场景直接操作数据库）
+ *
+ * 大部分情况下应使用 execQuery 和 execRun 而非此函数
+ */
 export function getDatabase(): SqlJsDatabase {
   if (!db) {
     throw new Error('数据库尚未初始化，请先调用 initDatabase()')
@@ -167,7 +200,19 @@ export function getDatabase(): SqlJsDatabase {
   return db
 }
 
-// 辅助函数：将 sql.js exec 结果转为对象数组
+/**
+ * 执行 SELECT 查询并将结果转换为 JavaScript 对象数组
+ *
+ * sql.js 的 exec() 返回原始的 [columns, values] 格式，
+ * 此函数将其转换为更易用的 { columnName: value } 对象格式。
+ *
+ * 对于带参数的查询（params 不为空），使用 prepare/bind 方式
+ * 逐行读取，避免 SQL 注入风险。
+ *
+ * @param sql - SQL 查询语句，参数用 ? 占位
+ * @param params - 可选参数，与 ? 按顺序对应
+ * @returns 查询结果对象数组，没数据返回空数组 []
+ */
 export function execQuery(sql: string, params?: any[]): any[] {
   if (params && params.length > 0) {
     const stmt = db.prepare(sql)
@@ -193,7 +238,16 @@ export function execQuery(sql: string, params?: any[]): any[] {
   })
 }
 
-// 辅助函数：执行 INSERT/UPDATE/DELETE 并自动保存
+/**
+ * 执行 INSERT / UPDATE / DELETE 操作并自动将数据库保存到磁盘
+ *
+ * sql.js 在内存中操作数据库，每次写操作后必须调用 saveToFile()
+ * 将数据持久化到磁盘文件，否则应用关闭后数据会丢失。
+ *
+ * @param sql - SQL 语句，参数用 ? 占位
+ * @param params - 可选参数，与 ? 按顺序对应
+ * @returns 最后插入行的 ID（INSERT 时有用），其他操作返回 0
+ */
 export function execRun(sql: string, params: any[] = []): number {
   db.run(sql, params)
   saveToFile()
